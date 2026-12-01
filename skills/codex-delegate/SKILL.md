@@ -74,9 +74,10 @@ with `return 2` in the hook to make it block instead of warn.
 ## Hard rules
 
 - Before invoking the wrapper, run `codex --version` via Bash. If it fails, stop and tell the user to `npm install -g @openai/codex`.
-- When calling `codex exec` directly (not through the wrapper), close stdin explicitly (`</dev/null`); the wrapper handles this internally.
-- Wrapper run leaves machine-readable status at `<log-file>.result.json`. Acceptance is Claude's job, not the wrapper's.
+- When calling `codex exec` directly (not through the wrapper), close stdin explicitly (`</dev/null`); the wrapper handles this internally by default (or passes `-` with UTF-8 stdin when `--stdin-prompt` / `-StdinPrompt` is enabled).
+- Wrapper run leaves machine-readable status at `<log-file>.result.json` (and optional `scope_check` metadata when `--scope-check` / `-ScopeCheck` is passed). Acceptance is Claude's job, not the wrapper's.
 - Do not wrap the wrapper in `Start-Process`. Call it inline so file writes persist.
+- Use `--timeout <sec>` / `-Timeout <sec>` for bounded runs (exits `124` on timeout), `--strict-exit` / `-StrictExit` if CI/callers need non-zero exit `4` on quota fallback, and `--scope-check --allowed <paths...>` when verifying allowed-path compliance via `research-hub context check-scope` (exits `3` on scope drift).
 
 ## Brief discipline
 

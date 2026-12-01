@@ -9,13 +9,31 @@ param(
     [string]$BriefFile = "",
     [bool]$Synchronous = $true,
     # Appended after the original parameters so existing positional calls
-    # keep their bindings; -ServiceTier follows the same rule.
+    # keep their bindings; -ServiceTier and v0.1.6 flags follow the same rule.
     [string]$Effort = "",
-    [string]$ServiceTier = ""
+    [string]$ServiceTier = "",
+    [switch]$StdinPrompt,
+    [string]$Timeout = "0",
+    [switch]$StrictExit,
+    [switch]$ScopeCheck,
+    [string[]]$Allowed = @(),
+    [string[]]$Expected = @()
 )
 
 # ValidateSet is case-insensitive, while Codex requires canonical values.
 $Sandbox = $Sandbox.ToLowerInvariant()
+
+$timeoutSec = 0
+if ($null -ne $Timeout -and "$Timeout" -ne "") {
+    if ("$Timeout" -notmatch '^\d+\z') {
+        [Console]::Error.WriteLine("Error: -Timeout must be a non-negative integer (seconds); got '$Timeout'")
+        exit 2
+    }
+    $timeoutSec = [int]"$Timeout"
+}
+
+$Allowed = @($Allowed | Where-Object { $null -ne $_ -and $_ -ne "" })
+$Expected = @($Expected | Where-Object { $null -ne $_ -and $_ -ne "" })
 
 # -Effort wins over CODEX_DELEGATE_EFFORT, which lets delegation default to a
 # cheaper effort without touching the interactive ~/.codex/config.toml.
@@ -116,9 +134,107 @@ if (Get-Command chcp -ErrorAction SilentlyContinue) { chcp 65001 | Out-Null }
 # encodings as BOM-emitting UTF-8, and PS 5.1 writes the InputEncoding /
 # $OutputEncoding preamble into a native command's stdin pipe — codex would
 # receive stray BOM bytes on its (otherwise closed) stdin.
-[Console]::InputEncoding = New-Object System.Text.UTF8Encoding($false)
-[Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false)
-$OutputEncoding = New-Object System.Text.UTF8Encoding($false)
+$utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+[Console]::InputEncoding = $utf8NoBom
+[Console]::OutputEncoding = $utf8NoBom
+$OutputEncoding = $utf8NoBom
+
+function Write-Utf8NoBom {
+    param([string]$Path, [string]$Content)
+    [System.IO.File]::WriteAllText($Path, $Content, $utf8NoBom)
+}
+
+function Resolve-ResearchHubCommand {
+    $custom = $env:RESEARCH_HUB_BIN
+    if ($custom) {
+        if (Test-Path -LiteralPath $custom -PathType Leaf) {
+            if ($custom -match '\.py\z') {
+                foreach ($pyName in @("python", "python3")) {
+                    $pyCmd = Get-Command $pyName -ErrorAction SilentlyContinue | Select-Object -First 1
+                    if ($pyCmd -and $pyCmd.Source) {
+                        return @($pyCmd.Source, $custom)
+                    }
+                }
+                return $null
+            }
+            return @($custom)
+        }
+        $cmd = Get-Command $custom -ErrorAction SilentlyContinue | Select-Object -First 1
+        if ($cmd -and $cmd.Source) {
+            return @($cmd.Source)
+        }
+        if ($custom -match '^(.+?)\s+-m\s+research_hub\s*\z') {
+            $pyCandidate = $Matches[1].Trim().Trim('"')
+            $pyCmd = Get-Command $pyCandidate -ErrorAction SilentlyContinue | Select-Object -First 1
+            if ($pyCmd -and $pyCmd.Source) {
+                return @($pyCmd.Source, "-m", "research_hub")
+            }
+        }
+        return $null
+    }
+    $rhCmd = Get-Command "research-hub" -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($rhCmd -and $rhCmd.Source) {
+        return @($rhCmd.Source)
+    }
+    foreach ($pyName in @("python", "python3")) {
+        $pyCmd = Get-Command $pyName -ErrorAction SilentlyContinue | Select-Object -First 1
+        if ($pyCmd -and $pyCmd.Source) {
+            & $pyCmd.Source -c "import research_hub" 2>$null
+            if ($LASTEXITCODE -eq 0) {
+                return @($pyCmd.Source, "-m", "research_hub")
+            }
+        }
+    }
+    return $null
+}
+
+$rhParts = @()
+$scopeSnapDir = ""
+$scopeSnapFile = ""
+$baselineCommit = ""
+$scopeCheckJson = ""
+
+if ($ScopeCheck) {
+    if ($Allowed.Count -eq 0) {
+        [Console]::Error.WriteLine("Error: -ScopeCheck requires at least one -Allowed path")
+        exit 2
+    }
+    $rhParts = @(Resolve-ResearchHubCommand)
+    if ($rhParts.Count -eq 0 -or -not $rhParts[0]) {
+        [Console]::Error.WriteLine("Error: -ScopeCheck requires research-hub CLI (or RESEARCH_HUB_BIN / python -m research_hub)")
+        exit 2
+    }
+    $rhExe = $rhParts[0]
+    [string[]]$rhPrefix = if ($rhParts.Count -gt 1) { @($rhParts[1..($rhParts.Count - 1)]) } else { @() }
+
+    $repoFull = try { (Resolve-Path -LiteralPath $Repo).ProviderPath } catch { [System.IO.Path]::GetFullPath($Repo) }
+    $tempBase = [System.IO.Path]::GetTempPath()
+    $tempFull = try { (Resolve-Path -LiteralPath $tempBase).ProviderPath } catch { [System.IO.Path]::GetFullPath($tempBase) }
+    $repoPrefix = $repoFull.TrimEnd('\', '/') + [System.IO.Path]::DirectorySeparatorChar
+    if ($tempFull.Equals($repoFull, [StringComparison]::OrdinalIgnoreCase) -or $tempFull.StartsWith($repoPrefix, [StringComparison]::OrdinalIgnoreCase)) {
+        [Console]::Error.WriteLine("Error: temp directory '$tempFull' is inside -Repo '$repoFull'")
+        exit 2
+    }
+    $scopeSnapDir = Join-Path $tempBase ("codex_scope_" + [System.Guid]::NewGuid().ToString("N"))
+    New-Item -ItemType Directory -Path $scopeSnapDir -Force | Out-Null
+    $scopeSnapFile = Join-Path $scopeSnapDir "before_snapshot.json"
+
+    $preOut = & $rhExe @rhPrefix context check-scope --vault $Repo --write-snapshot $scopeSnapFile 2>&1 | Out-String
+    $preRc = $LASTEXITCODE
+    if ($preRc -ne 0 -or -not (Test-Path -LiteralPath $scopeSnapFile -PathType Leaf)) {
+        Remove-Item -LiteralPath $scopeSnapDir -Recurse -Force -ErrorAction SilentlyContinue
+        [Console]::Error.WriteLine("Error: pre-run scope snapshot failed for '$Repo' (exit $preRc): $preOut")
+        exit 2
+    }
+
+    $gitCmd = Get-Command git -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($gitCmd) {
+        $headOut = & $gitCmd.Source -C $Repo rev-parse --verify HEAD 2>$null
+        if ($LASTEXITCODE -eq 0 -and $headOut) {
+            $baselineCommit = "$headOut".Trim()
+        }
+    }
+}
 
 $logPath = if ($LogFile) { $LogFile } else { Join-Path (Join-Path $Repo ".ai") "codex_output.txt" }
 $donePath = "$logPath.done"
@@ -129,6 +245,7 @@ $resultPath = "$logPath.result.json"
 $aiDir = Join-Path $Repo ".ai"
 if (!(Test-Path $aiDir)) { New-Item -ItemType Directory -Path $aiDir -Force | Out-Null }
 
+Remove-Item $logPath -ErrorAction SilentlyContinue
 Remove-Item $fallbackPath -ErrorAction SilentlyContinue
 Remove-Item $donePath -ErrorAction SilentlyContinue
 Remove-Item $errorPath -ErrorAction SilentlyContinue
@@ -166,7 +283,8 @@ function Write-ResultJson {
         [string]$Status,
         [string]$ModelUsed,
         [string]$Summary,
-        [string[]]$FilesChanged = @()
+        [string[]]$FilesChanged = @(),
+        [string]$ScopeCheckJson = ""
     )
 
     # Assemble JSON by hand. Windows PowerShell 5.1 `ConvertTo-Json` renders an
@@ -185,7 +303,7 @@ function Write-ResultJson {
         } else { "[]" }
 
     $timestamp = [DateTime]::UtcNow.ToString("o")
-    $json = (@(
+    $lines = @(
         "{",
         ('  "status": ' + (ConvertTo-JsonScalar $Status) + ","),
         '  "delegate": "codex",',
@@ -197,41 +315,57 @@ function Write-ResultJson {
         ('  "summary": ' + (ConvertTo-JsonScalar $Summary) + ","),
         '  "risks": [],',
         ('  "files_changed": ' + $filesArr + ","),
-        '  "tests_run": [],',
-        ('  "timestamp_utc": ' + (ConvertTo-JsonScalar $timestamp)),
-        "}"
-    ) -join "`n")
+        '  "tests_run": [],'
+    )
+    if ($ScopeCheckJson) {
+        $lines += ('  "scope_check": ' + $ScopeCheckJson + ",")
+    }
+    $lines += ('  "timestamp_utc": ' + (ConvertTo-JsonScalar $timestamp))
+    $lines += "}"
+    $json = ($lines -join "`n")
 
-    $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
-    [System.IO.File]::WriteAllText($resultPath, $json, $utf8NoBom)
+    Write-Utf8NoBom -Path $resultPath -Content $json
+}
+
+function Invoke-GitProcess {
+    param([string]$GitExe, [string]$WorkingDir, [string]$GitArgs)
+    $startInfo = New-Object System.Diagnostics.ProcessStartInfo
+    $startInfo.FileName = $GitExe
+    $startInfo.Arguments = $GitArgs
+    $startInfo.WorkingDirectory = $WorkingDir
+    $startInfo.UseShellExecute = $false
+    $startInfo.RedirectStandardOutput = $true
+    $startInfo.RedirectStandardError = $true
+    $startInfo.StandardOutputEncoding = $utf8NoBom
+    $process = New-Object System.Diagnostics.Process
+    $process.StartInfo = $startInfo
+    [void]$process.Start()
+    $outTask = $process.StandardOutput.ReadToEndAsync()
+    $errTask = $process.StandardError.ReadToEndAsync()
+    $process.WaitForExit()
+    [void][System.Threading.Tasks.Task]::WaitAll(@($outTask, $errTask))
+    $code = $process.ExitCode
+    $process.Dispose()
+    return @{ Code = $code; Stdout = $outTask.Result }
 }
 
 # Snapshot dirty paths plus their content identity. Use raw NUL-delimited
 # output so quoting, whitespace, and rename arrows cannot corrupt path names.
-# This is best-effort attribution, not a scope or acceptance gate.
+# Resolve --show-toplevel so --repo <subdir> joins porcelain paths accurately.
 function Get-GitStatusSnapshot {
     param([string]$Path)
     $snapshot = New-Object 'System.Collections.Generic.Dictionary[string,string]' -ArgumentList ([StringComparer]::Ordinal)
-    $gitCommand = Get-Command git -ErrorAction SilentlyContinue
+    $gitCommand = Get-Command git -ErrorAction SilentlyContinue | Select-Object -First 1
     if (-not $gitCommand) { return $snapshot }
     try {
-        $startInfo = New-Object System.Diagnostics.ProcessStartInfo
-        $startInfo.FileName = $gitCommand.Source
-        $startInfo.Arguments = "status --porcelain=v1 -z --untracked-files=all"
-        $startInfo.WorkingDirectory = $Path
-        $startInfo.UseShellExecute = $false
-        $startInfo.RedirectStandardOutput = $true
-        $startInfo.RedirectStandardError = $true
-        $startInfo.StandardOutputEncoding = New-Object System.Text.UTF8Encoding($false)
-        $process = New-Object System.Diagnostics.Process
-        $process.StartInfo = $startInfo
-        [void]$process.Start()
-        $raw = $process.StandardOutput.ReadToEnd()
-        [void]$process.StandardError.ReadToEnd()
-        $process.WaitForExit()
-        $code = $process.ExitCode
-        $process.Dispose()
-        if ($code -ne 0) { return $snapshot }
+        $topRes = Invoke-GitProcess -GitExe $gitCommand.Source -WorkingDir $Path -GitArgs "rev-parse --show-toplevel"
+        if ($topRes.Code -ne 0) { return $snapshot }
+        $toplevel = if ($topRes.Stdout) { $topRes.Stdout.Trim("`r", "`n") } else { $Path }
+        if (-not $toplevel) { $toplevel = $Path }
+
+        $res = Invoke-GitProcess -GitExe $gitCommand.Source -WorkingDir $Path -GitArgs "status --porcelain=v1 -z --untracked-files=all"
+        if ($res.Code -ne 0) { return $snapshot }
+        $raw = $res.Stdout
         $records = $raw.Split([char]0)
         for ($i = 0; $i -lt $records.Length; $i++) {
             $record = $records[$i]
@@ -242,7 +376,7 @@ function Get-GitStatusSnapshot {
                 $i++
                 if ($status -match 'R' -and $i -lt $records.Length) { $snapshot[$records[$i]] = "$status|renamed-source" }
             }
-            $fullPath = Join-Path $Path $relative
+            $fullPath = Join-Path $toplevel $relative
             $identity = "missing"
             try {
                 $item = Get-Item -LiteralPath $fullPath -Force -ErrorAction Stop
@@ -274,9 +408,52 @@ function Get-FilesChanged {
     return $ordered
 }
 
+function Format-ProcessArgument {
+    param([string]$Arg)
+    if ($null -eq $Arg -or $Arg -eq "") { return '""' }
+    if ($Arg -notmatch '[\s"\\]') { return $Arg }
+    $escaped = $Arg -replace '(\\*)"', '$1$1\"'
+    $escaped = $escaped -replace '(\\+)$', '$1$1'
+    if ($escaped -match '[\s"]') {
+        return '"' + $escaped + '"'
+    }
+    return $Arg
+}
+
+function Stop-ProcessTree {
+    param([System.Diagnostics.Process]$Process)
+    if ($env:OS -eq "Windows_NT" -or $PSVersionTable.PSVersion.Major -lt 6 -or $IsWindows) {
+        & taskkill /T /F /PID $Process.Id 2>&1 | Out-Null
+    } else {
+        try { $Process.Kill($true) } catch {}
+    }
+    try { [void]$Process.WaitForExit(2000) } catch {}
+}
+
+function Invoke-PostScopeCheck {
+    if (-not $ScopeCheck) {
+        return @{ Enabled = $false; ExitCode = 0; Output = ""; Json = "" }
+    }
+    $rhExe = $rhParts[0]
+    [string[]]$rhPrefix = if ($rhParts.Count -gt 1) { @($rhParts[1..($rhParts.Count - 1)]) } else { @() }
+    [string[]]$scopeArgs = @($rhPrefix) + @("context", "check-scope", "--vault", $Repo, "--before-snapshot", $scopeSnapFile)
+    if ($baselineCommit) {
+        $scopeArgs += @("--baseline-commit", $baselineCommit)
+    }
+    $scopeArgs += @("--allowed") + @($Allowed)
+    if ($Expected.Count -gt 0) {
+        $scopeArgs += @("--expected") + @($Expected)
+    }
+    $scopeArgs += @("--no-compile")
+    $scOut = & $rhExe @scopeArgs 2>&1 | Out-String
+    $scRc = $LASTEXITCODE
+    $scJson = if ($scRc -eq 0) { '{"passed":true,"exit_code":0}' } else { "{`"passed`":false,`"exit_code`":$scRc}" }
+    return @{ Enabled = $true; ExitCode = $scRc; Output = $scOut; Json = $scJson }
+}
+
 $promptFile = Join-Path ([System.IO.Path]::GetTempPath()) "codex_prompt_$(Get-Random).txt"
-$Prompt | Out-File -FilePath $promptFile -Encoding utf8
-$safePrompt = Get-Content $promptFile -Raw -Encoding utf8
+Write-Utf8NoBom -Path $promptFile -Content $Prompt
+$safePrompt = [System.IO.File]::ReadAllText($promptFile, $utf8NoBom)
 Remove-Item $promptFile -ErrorAction SilentlyContinue
 
 $codexArgs = @("exec", "--sandbox", $Sandbox, "-C", $Repo)
@@ -286,8 +463,44 @@ if ($Effort) { $codexArgs += @("-c", "model_reasoning_effort=$Effort") }
 if ($ServiceTier) { $codexArgs += @("-c", "service_tier=`"$ServiceTier`"") }
 $modelLabel = if ($Model) { "codex/$Model" } else { "codex/default" }
 if ($OutputFile) { $codexArgs += @("-o", $OutputFile) }
-$codexArgs += $safePrompt
+if ($StdinPrompt) {
+    $codexArgs += "-"
+} else {
+    $codexArgs += $safePrompt
+}
+
 $codexBin = if ($env:CODEX_PATH) { $env:CODEX_PATH } else { "codex" }
+$launchExe = $codexBin
+[string[]]$launchPrefix = @()
+$codexCmd = Get-Command $codexBin -ErrorAction SilentlyContinue | Select-Object -First 1
+if ($codexCmd -and $codexCmd.Source) {
+    $shimDir = Split-Path -Parent $codexCmd.Source
+    if ($shimDir) {
+        $codexJs = Join-Path $shimDir "node_modules/@openai/codex/bin/codex.js"
+        if (Test-Path -LiteralPath $codexJs -PathType Leaf) {
+            $nodeExe = $null
+            foreach ($localName in @("node.exe", "node")) {
+                $localNode = Join-Path $shimDir $localName
+                if (Test-Path -LiteralPath $localNode -PathType Leaf) {
+                    $nodeExe = $localNode
+                    break
+                }
+            }
+            if (-not $nodeExe) {
+                $nodeCmd = Get-Command "node" -ErrorAction SilentlyContinue | Select-Object -First 1
+                if ($nodeCmd -and $nodeCmd.Source) {
+                    $nodeExe = $nodeCmd.Source
+                }
+            }
+            if ($nodeExe) {
+                $launchExe = $nodeExe
+                $launchPrefix = @($codexJs)
+            }
+        }
+    }
+}
+
+[string[]]$launchArgs = @($launchPrefix) + @($codexArgs)
 
 # Snapshot the repo before the run so files_changed observes its path/content
 # delta, including concurrent writers. Captured before Codex; log / sentinel /
@@ -296,33 +509,152 @@ $changedBefore = Get-GitStatusSnapshot -Path $Repo
 $filesChanged = @()
 
 try {
-    # $null pipe gives codex a closed stdin (PowerShell has no </dev/null):
-    # codex exec blocks forever reading an inherited open stdin (issue #20919).
-    $output = $null | & $codexBin @codexArgs 2>&1 | Out-String
-    $exitCode = $LASTEXITCODE
+    $timedOut = $false
+    $output = ""
+    $exitCode = 0
+
+    if (-not $StdinPrompt -and $timeoutSec -le 0) {
+        # $null pipe gives codex a closed stdin (PowerShell has no </dev/null):
+        # codex exec blocks forever reading an inherited open stdin (issue #20919).
+        $output = $null | & $launchExe @launchArgs 2>&1 | Out-String
+        $exitCode = $LASTEXITCODE
+    } else {
+        $procExe = $launchExe
+        $procArgs = @($launchArgs)
+        if ($launchPrefix.Count -eq 0 -and $codexCmd -and $codexCmd.Source) {
+            $procExe = $codexCmd.Source
+        }
+        if ($procExe -match '\.ps1\z') {
+            $psHost = (Get-Process -Id $PID).Path
+            $procArgs = @("-NoLogo", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", $procExe) + $procArgs
+            $procExe = $psHost
+        }
+
+        $startInfo = New-Object System.Diagnostics.ProcessStartInfo
+        $startInfo.FileName = $procExe
+        $startInfo.UseShellExecute = $false
+        $startInfo.RedirectStandardInput = $true
+        $startInfo.RedirectStandardOutput = $true
+        $startInfo.RedirectStandardError = $true
+        $startInfo.StandardOutputEncoding = $utf8NoBom
+        $startInfo.StandardErrorEncoding = $utf8NoBom
+        if ($startInfo.PSObject.Properties['ArgumentList']) {
+            foreach ($arg in $procArgs) {
+                [void]$startInfo.ArgumentList.Add([string]$arg)
+            }
+        } else {
+            $startInfo.Arguments = ($procArgs | ForEach-Object { Format-ProcessArgument $_ }) -join " "
+        }
+
+        $process = New-Object System.Diagnostics.Process
+        $process.StartInfo = $startInfo
+        [void]$process.Start()
+
+        $sw = [System.Diagnostics.Stopwatch]::StartNew()
+        $timeoutMs = $timeoutSec * 1000
+        $outTask = $process.StandardOutput.ReadToEndAsync()
+        $errTask = $process.StandardError.ReadToEndAsync()
+
+        if ($StdinPrompt) {
+            $promptBytes = $utf8NoBom.GetBytes($Prompt)
+            $stdinTask = $null
+            if ($promptBytes.Length -gt 0) {
+                $stdinTask = $process.StandardInput.BaseStream.WriteAsync($promptBytes, 0, $promptBytes.Length)
+            }
+            if ($null -ne $stdinTask) {
+                if ($timeoutSec -gt 0) {
+                    $remStdin = [Math]::Max(0, $timeoutMs - [int]$sw.ElapsedMilliseconds)
+                    $stdinDone = $false
+                    try {
+                        $stdinDone = $stdinTask.Wait($remStdin)
+                    } catch {
+                        # Child may close stdin early; WaitForExit observes its real status.
+                        $stdinDone = $true
+                    }
+                    if (-not $stdinDone) {
+                        $timedOut = $true
+                        Stop-ProcessTree -Process $process
+                    }
+                } else {
+                    try { $stdinTask.Wait() } catch {}
+                }
+            }
+            if (-not $timedOut) {
+                try {
+                    $process.StandardInput.BaseStream.Flush()
+                    $process.StandardInput.BaseStream.Close()
+                } catch {}
+            }
+        } else {
+            try { $process.StandardInput.BaseStream.Close() } catch {}
+        }
+
+        if (-not $timedOut) {
+            if ($timeoutSec -gt 0) {
+                $remWait = [Math]::Max(0, $timeoutMs - [int]$sw.ElapsedMilliseconds)
+                if ($remWait -le 0 -or -not $process.WaitForExit($remWait)) {
+                    $timedOut = $true
+                    Stop-ProcessTree -Process $process
+                }
+            } else {
+                $process.WaitForExit()
+            }
+        }
+
+        [void][System.Threading.Tasks.Task]::WaitAll(@($outTask, $errTask), 2000)
+        $outStr = if ($outTask.IsCompleted) { $outTask.Result } else { "" }
+        $errStr = if ($errTask.IsCompleted) { $errTask.Result } else { "" }
+        $output = if ($outStr -and $errStr) { "$outStr`n$errStr" } elseif ($errStr) { $errStr } else { $outStr }
+        $exitCode = if ($timedOut) { 124 } else { $process.ExitCode }
+        $process.Dispose()
+    }
 
     $changedAfter = Get-GitStatusSnapshot -Path $Repo
     $filesChanged = @(Get-FilesChanged -Before $changedBefore -After $changedAfter)
+    $scopeResult = Invoke-PostScopeCheck
+    $scopeCheckJson = $scopeResult.Json
+
+    if ($timedOut) {
+        [Console]::Error.WriteLine("Codex timed out after ${timeoutSec}s")
+        $errText = if ($output) { "Timed out after ${timeoutSec}s`n$output" } else { "Timed out after ${timeoutSec}s" }
+        Write-Utf8NoBom -Path $logPath -Content "[CODEX ERROR at $(Get-Date -Format o)]`n$errText"
+        Write-Utf8NoBom -Path $errorPath -Content $errText
+        Write-ResultJson -Status "error" -ModelUsed $modelLabel -Summary "Codex timed out after ${timeoutSec}s." -FilesChanged $filesChanged -ScopeCheckJson $scopeCheckJson
+        exit 124
+    }
 
     if (Test-QuotaError -Output $output -ExitCode $exitCode) {
         Write-Warning "Codex quota/rate-limit exceeded; creating .fallback_claude sentinel for Claude to handle"
-        "[CODEX QUOTA EXCEEDED at $(Get-Date -Format o)]`n$output" | Out-File $logPath -Encoding utf8
-        "ALL_QUOTA_EXCEEDED|$(Get-Date -Format o)" | Out-File $errorPath -Encoding utf8
-        "FALLBACK_TO_CLAUDE|$(Get-Date -Format o)" | Out-File $fallbackPath -Encoding utf8
-        "FALLBACK|$(Get-Date -Format o)" | Out-File $donePath -Encoding utf8
-        Write-ResultJson -Status "fallback" -ModelUsed $modelLabel -Summary "Codex quota exceeded; Claude must take over." -FilesChanged $filesChanged
+        Write-Utf8NoBom -Path $logPath -Content "[CODEX QUOTA EXCEEDED at $(Get-Date -Format o)]`n$output"
+        Write-Utf8NoBom -Path $errorPath -Content "ALL_QUOTA_EXCEEDED|$(Get-Date -Format o)"
+        Write-Utf8NoBom -Path $fallbackPath -Content "FALLBACK_TO_CLAUDE|$(Get-Date -Format o)"
+        Write-Utf8NoBom -Path $donePath -Content "FALLBACK|$(Get-Date -Format o)"
+        Write-ResultJson -Status "fallback" -ModelUsed $modelLabel -Summary "Codex quota exceeded; Claude must take over." -FilesChanged $filesChanged -ScopeCheckJson $scopeCheckJson
+        if ($StrictExit) { exit 4 }
         exit 0
     }
 
     if ($exitCode -ne 0) {
-        $output | Out-File $errorPath -Encoding utf8
-        Write-ResultJson -Status "error" -ModelUsed $modelLabel -Summary "Codex exited with a hard failure." -FilesChanged $filesChanged
+        Write-Utf8NoBom -Path $logPath -Content "[CODEX ERROR at $(Get-Date -Format o)]`n$output"
+        Write-Utf8NoBom -Path $errorPath -Content $output
+        Write-ResultJson -Status "error" -ModelUsed $modelLabel -Summary "Codex exited with a hard failure." -FilesChanged $filesChanged -ScopeCheckJson $scopeCheckJson
         exit 1
     }
 
-    "[MODEL_USED: $modelLabel]`n$output" | Out-File $logPath -Encoding utf8
-    "DONE|$modelLabel|$(Get-Date -Format o)" | Out-File $donePath -Encoding utf8
-    Write-ResultJson -Status "success" -ModelUsed $modelLabel -Summary "Codex completed successfully. Claude must still review diff and run verification." -FilesChanged $filesChanged
+    if ($ScopeCheck -and $scopeResult.ExitCode -ne 0) {
+        [Console]::Error.WriteLine("Post-run scope check failed (exit $($scopeResult.ExitCode))")
+        $scErr = "SCOPE_CHECK_FAILED|exit=$($scopeResult.ExitCode)`n$($scopeResult.Output)"
+        $scLog = "[CODEX ERROR at $(Get-Date -Format o)]`n$output`n[SCOPE CHECK FAILED (exit $($scopeResult.ExitCode))]`n$($scopeResult.Output)"
+        Write-Utf8NoBom -Path $logPath -Content $scLog
+        Write-Utf8NoBom -Path $errorPath -Content $scErr
+        Remove-Item $donePath -ErrorAction SilentlyContinue
+        Write-ResultJson -Status "error" -ModelUsed $modelLabel -Summary "Codex completed, but post-run scope check failed (exit $($scopeResult.ExitCode))." -FilesChanged $filesChanged -ScopeCheckJson $scopeCheckJson
+        exit 3
+    }
+
+    Write-Utf8NoBom -Path $logPath -Content "[MODEL_USED: $modelLabel]`n$output"
+    Write-Utf8NoBom -Path $donePath -Content "DONE|$modelLabel|$(Get-Date -Format o)"
+    Write-ResultJson -Status "success" -ModelUsed $modelLabel -Summary "Codex completed successfully. Claude must still review diff and run verification." -FilesChanged $filesChanged -ScopeCheckJson $scopeCheckJson
 }
 catch {
     $errMsg = $_.Exception.Message
@@ -332,19 +664,32 @@ catch {
     # wrapper's error path populates it for parity).
     $changedAfter = Get-GitStatusSnapshot -Path $Repo
     $filesChanged = @(Get-FilesChanged -Before $changedBefore -After $changedAfter)
+    if (-not $scopeCheckJson -and $ScopeCheck) {
+        try {
+            $scopeResult = Invoke-PostScopeCheck
+            $scopeCheckJson = $scopeResult.Json
+        } catch {}
+    }
 
     # -ExitCode 1: an exception IS a failure; the pre-gate dummy 0 would
     # now (correctly) suppress quota classification on success paths.
     if (Test-QuotaError -Output $errMsg -ExitCode 1) {
-        "[CODEX QUOTA EXCEPTION at $(Get-Date -Format o)]`n$errMsg" | Out-File $logPath -Encoding utf8
-        "ALL_QUOTA_EXCEEDED|$(Get-Date -Format o)" | Out-File $errorPath -Encoding utf8
-        "FALLBACK_TO_CLAUDE|$(Get-Date -Format o)" | Out-File $fallbackPath -Encoding utf8
-        "FALLBACK|$(Get-Date -Format o)" | Out-File $donePath -Encoding utf8
-        Write-ResultJson -Status "fallback" -ModelUsed $modelLabel -Summary "Codex quota exception triggered fallback to Claude." -FilesChanged $filesChanged
+        Write-Utf8NoBom -Path $logPath -Content "[CODEX QUOTA EXCEPTION at $(Get-Date -Format o)]`n$errMsg"
+        Write-Utf8NoBom -Path $errorPath -Content "ALL_QUOTA_EXCEEDED|$(Get-Date -Format o)"
+        Write-Utf8NoBom -Path $fallbackPath -Content "FALLBACK_TO_CLAUDE|$(Get-Date -Format o)"
+        Write-Utf8NoBom -Path $donePath -Content "FALLBACK|$(Get-Date -Format o)"
+        Write-ResultJson -Status "fallback" -ModelUsed $modelLabel -Summary "Codex quota exception triggered fallback to Claude." -FilesChanged $filesChanged -ScopeCheckJson $scopeCheckJson
+        if ($StrictExit) { exit 4 }
         exit 0
     }
 
-    $errMsg | Out-File $errorPath -Encoding utf8
-    Write-ResultJson -Status "error" -ModelUsed $modelLabel -Summary "Codex exited with a hard failure." -FilesChanged $filesChanged
+    Write-Utf8NoBom -Path $logPath -Content "[CODEX ERROR at $(Get-Date -Format o)]`n$errMsg"
+    Write-Utf8NoBom -Path $errorPath -Content $errMsg
+    Write-ResultJson -Status "error" -ModelUsed $modelLabel -Summary "Codex exited with a hard failure." -FilesChanged $filesChanged -ScopeCheckJson $scopeCheckJson
     exit 1
+}
+finally {
+    if ($scopeSnapDir -and (Test-Path -LiteralPath $scopeSnapDir)) {
+        Remove-Item -LiteralPath $scopeSnapDir -Recurse -Force -ErrorAction SilentlyContinue
+    }
 }

@@ -11,6 +11,51 @@ marketplace; see that repo's CHANGELOG for the catalog-side history.
 
 ## [Unreleased]
 
+## [0.1.6] - 2026-12-01
+
+### Added
+
+- Opt-in `--stdin-prompt` / `-StdinPrompt` transport mode: passes `-` as the
+  prompt argument to `codex exec` and writes UTF-8 prompt bytes (no BOM) to
+  child stdin, while keeping closed stdin + positional prompt as the default.
+- Opt-in `--timeout <sec>` / `-Timeout <sec>` bounded execution (default `0`
+  = disabled; negative/non-integer exits `2`): kills the child process tree
+  (`taskkill /T /F /PID` on Windows; process group/tree kill on POSIX),
+  captures partial output into `<log>` and `<log>.error`, writes
+  `result.json` (`status: "error"`), and exits `124`.
+- Opt-in `--strict-exit` / `-StrictExit`: preserves default `exit 0` on quota
+  fallback, or exits `4` after writing `.fallback_claude` and `result.json`
+  (`status: "fallback"`) when passed.
+- Opt-in `--scope-check` / `-ScopeCheck` with `--allowed` / `-Allowed` and
+  optional `--expected` / `-Expected` (plus `RESEARCH_HUB_BIN` override or
+  `research-hub` / `python -m research_hub` auto-detection): fails closed
+  (`exit 2`) before Codex starts if `--allowed` is empty or pre-run snapshot
+  fails, stores the snapshot in a temp dir strictly outside `--repo`, captures
+  baseline `HEAD` when inside Git, runs post-run `context check-scope`
+  regardless of Codex exit code, records `"scope_check": {"passed", "exit_code"}`
+  in `result.json`, and exits `3` (marking `status: "error"`, writing `.error`,
+  and removing `.done`) if Codex exited `0` but scope verification failed.
+
+### Fixed
+
+- `scripts/run_codex.ps1`: resolve npm-installed `codex` shims to
+  `node node_modules/@openai/codex/bin/codex.js` directly when present,
+  bypassing Windows PowerShell `.cmd`/`.ps1` shim argument issues while
+  preserving `& $codexBin @codexArgs` for mock/custom `CODEX_PATH` binaries.
+- `scripts/run_codex.sh`: normalize resolved `--brief-file` paths with
+  `cygpath -m` under MSYS2/MinGW/Cygwin before building the `"Read <brief>..."`
+  prompt (without rewriting `--repo`).
+- `scripts/run_codex.sh` & `scripts/run_codex.ps1`: resolve
+  `git -C <repo> rev-parse --show-toplevel` in `git_status_snapshot` /
+  `Get-GitStatusSnapshot` so `--repo <subdir>` hashes real files instead of
+  reporting `"missing"`.
+- `scripts/run_codex.sh` & `scripts/run_codex.ps1`: delete stale `<log>`
+  alongside sidecar sentinels before execution, write `[CODEX ERROR at ...]`
+  + output to `<log>` on hard failure as well as `<log>.error`, and replace
+  `Out-File -Encoding utf8` in `run_codex.ps1` with BOM-free
+  `[System.IO.File]::WriteAllText(..., UTF8Encoding($false))` across all
+  sidecars and prompt temp files on Windows PowerShell 5.1.
+
 ## [0.1.5] - 2026-10-25
 
 ### Fixed
@@ -216,7 +261,8 @@ The wrapper default model changed during 0.x development:
   among multiple Codex sessions are handled by `research-hub-multi-ai`
   in the `ai-research-skills` catalog, not by this skill alone.
 
-[Unreleased]: https://github.com/WenyuChiou/codex-delegate/compare/v0.1.5...HEAD
+[Unreleased]: https://github.com/WenyuChiou/codex-delegate/compare/v0.1.6...HEAD
+[0.1.6]: https://github.com/WenyuChiou/codex-delegate/compare/v0.1.5...v0.1.6
 [0.1.5]: https://github.com/WenyuChiou/codex-delegate/compare/v0.1.4...v0.1.5
 [0.1.4]: https://github.com/WenyuChiou/codex-delegate/compare/v0.1.0...v0.1.4
 [0.1.0]: https://github.com/WenyuChiou/codex-delegate/releases/tag/v0.1.0
