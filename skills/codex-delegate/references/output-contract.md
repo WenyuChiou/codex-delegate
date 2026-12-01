@@ -26,9 +26,11 @@ handoff replies (`references/handoff-protocol.md`).
   "risks": [],
   "files_changed": ["path/changed_by_codex.py"],
   "tests_run": [],
+  "scope_check": {"passed": true, "exit_code": 0},
   "timestamp_utc": "2026-04-24T00:00:00Z"
 }
 ```
+(`scope_check` is included when `--scope-check` / `-ScopeCheck` is passed, and omitted otherwise.)
 
 ## Which fields the wrapper fills
 
@@ -40,6 +42,7 @@ handoff replies (`references/handoff-protocol.md`).
 | `files_changed` | wrapper, **auto-derived** | Before/after dirty-path status and content fingerprints, using NUL-delimited Git records. Includes additional edits to already-dirty tracked or untracked files, deletions, renames, and dirty paths restored to clean; unchanged pre-existing dirty files are excluded. Empty `[]` when Git is unavailable, the directory is not a work tree, or no observable delta exists. Logs/sidecars are written after the snapshot. This is best-effort observation, not proof of authorship: concurrent edits, ignored files, unreadable paths, and changes inside submodules need an independent audit. Reconcile with the actual candidate tree and run-specific baseline before acceptance. |
 | `tests_run` | **not auto-filled** — stays `[]` | The wrapper cannot see which tests ran: Codex runs them inside its own sandbox process and the wrapper only captures stdout. Treat `tests_run` as Claude's to fill during acceptance — run the brief's verification commands yourself and record them. |
 | `risks` | **not auto-filled** — stays `[]` | Risk assessment is a judgment call; it stays Claude's job. |
+| `scope_check` | wrapper (when `--scope-check` / `-ScopeCheck` is passed) | `{"passed": true\|false, "exit_code": <rc>}` from post-run `research-hub context check-scope --no-compile`. Always evaluated regardless of Codex exit code for auditability. If Codex exited `0` and `check-scope` fails, `status` becomes `"error"`, `<log>.error` is written, `<log>.done` is removed, and the wrapper exits `3`. |
 
 ## Status semantics
 
@@ -47,13 +50,9 @@ handoff replies (`references/handoff-protocol.md`).
 |---|---|---|
 | `success` | Codex exited 0; no quota or hard error detected | Read the diff, run verification, decide acceptance |
 | `fallback` | Codex hit quota / rate limit | Take the work over directly in Claude |
-| `error` | Codex exited non-zero with a hard failure | Read `<log>.error` and `<log>` to diagnose |
+| `error` | Codex exited non-zero, timed out (`124`), or failed `--scope-check` (`3`) | Read `<log>.error` and `<log>` to diagnose |
 
-The wrapper keeps the historical `fallback` exit code of 0. A caller must read
-`status`; an exit code alone is not a successful task. A bare `429` in task
-output is not classified as quota: numeric matching requires HTTP/status
-context. Quota classification is still a text heuristic, not a native error
-code or automatic fallback execution.
+The wrapper keeps the historical `fallback` exit code of `0` by default; pass `--strict-exit` / `-StrictExit` to exit `4` on quota fallback. Timeout (`--timeout` / `-Timeout`) exits `124`, pre-run validation/guard/snapshot failure exits `2`, and post-run `--scope-check` failure on an otherwise exit-0 Codex run exits `3`. A caller must read `status`; an exit code alone is not a successful task. A bare `429` in task output is not classified as quota: numeric matching requires HTTP/status context. Quota classification is still a text heuristic, not a native error code or automatic fallback execution.
 
 ## Quota fallback sentinel
 
