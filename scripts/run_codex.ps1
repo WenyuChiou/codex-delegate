@@ -1,4 +1,4 @@
-﻿param(
+param(
     [string]$Prompt = "",
     [string]$Repo = "",
     [string]$Model = "",
@@ -420,6 +420,16 @@ function Format-ProcessArgument {
     return $Arg
 }
 
+function Stop-ProcessTree {
+    param([System.Diagnostics.Process]$Process)
+    if ($env:OS -eq "Windows_NT" -or $PSVersionTable.PSVersion.Major -lt 6 -or $IsWindows) {
+        & taskkill /T /F /PID $Process.Id 2>&1 | Out-Null
+    } else {
+        try { $Process.Kill($true) } catch {}
+    }
+    try { [void]$Process.WaitForExit(2000) } catch {}
+}
+
 function Invoke-PostScopeCheck {
     if (-not $ScopeCheck) {
         return @{ Enabled = $false; ExitCode = 0; Output = ""; Json = "" }
@@ -540,30 +550,55 @@ try {
         $process.StartInfo = $startInfo
         [void]$process.Start()
 
-        if ($StdinPrompt) {
-            $promptBytes = $utf8NoBom.GetBytes($Prompt)
-            if ($promptBytes.Length -gt 0) {
-                $process.StandardInput.BaseStream.Write($promptBytes, 0, $promptBytes.Length)
-            }
-            $process.StandardInput.BaseStream.Flush()
-        }
-        $process.StandardInput.BaseStream.Close()
-
+        $sw = [System.Diagnostics.Stopwatch]::StartNew()
+        $timeoutMs = $timeoutSec * 1000
         $outTask = $process.StandardOutput.ReadToEndAsync()
         $errTask = $process.StandardError.ReadToEndAsync()
 
-        if ($timeoutSec -gt 0) {
-            if (-not $process.WaitForExit($timeoutSec * 1000)) {
-                $timedOut = $true
-                if ($env:OS -eq "Windows_NT" -or $PSVersionTable.PSVersion.Major -lt 6 -or $IsWindows) {
-                    & taskkill /T /F /PID $process.Id 2>&1 | Out-Null
+        if ($StdinPrompt) {
+            $promptBytes = $utf8NoBom.GetBytes($Prompt)
+            $stdinTask = $null
+            if ($promptBytes.Length -gt 0) {
+                $stdinTask = $process.StandardInput.BaseStream.WriteAsync($promptBytes, 0, $promptBytes.Length)
+            }
+            if ($null -ne $stdinTask) {
+                if ($timeoutSec -gt 0) {
+                    $remStdin = [Math]::Max(0, $timeoutMs - [int]$sw.ElapsedMilliseconds)
+                    $stdinDone = $false
+                    try {
+                        $stdinDone = $stdinTask.Wait($remStdin)
+                    } catch {
+                        # Child may close stdin early; WaitForExit observes its real status.
+                        $stdinDone = $true
+                    }
+                    if (-not $stdinDone) {
+                        $timedOut = $true
+                        Stop-ProcessTree -Process $process
+                    }
                 } else {
-                    try { $process.Kill($true) } catch {}
+                    try { $stdinTask.Wait() } catch {}
                 }
-                [void]$process.WaitForExit(2000)
+            }
+            if (-not $timedOut) {
+                try {
+                    $process.StandardInput.BaseStream.Flush()
+                    $process.StandardInput.BaseStream.Close()
+                } catch {}
             }
         } else {
-            $process.WaitForExit()
+            try { $process.StandardInput.BaseStream.Close() } catch {}
+        }
+
+        if (-not $timedOut) {
+            if ($timeoutSec -gt 0) {
+                $remWait = [Math]::Max(0, $timeoutMs - [int]$sw.ElapsedMilliseconds)
+                if ($remWait -le 0 -or -not $process.WaitForExit($remWait)) {
+                    $timedOut = $true
+                    Stop-ProcessTree -Process $process
+                }
+            } else {
+                $process.WaitForExit()
+            }
         }
 
         [void][System.Threading.Tasks.Task]::WaitAll(@($outTask, $errTask), 2000)

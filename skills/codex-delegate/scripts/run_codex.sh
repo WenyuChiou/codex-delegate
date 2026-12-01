@@ -538,10 +538,13 @@ except subprocess.TimeoutExpired:
         try:
             proc.wait(timeout=1.0)
         except subprocess.TimeoutExpired:
-            try:
-                os.killpg(proc.pid, signal.SIGKILL)
-            except ProcessLookupError:
-                pass
+            pass
+        # Always SIGKILL the whole pgid even if the leader already exited on SIGTERM,
+        # so SIGTERM-ignoring descendants in the process group cannot survive.
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
     try:
         proc.wait(timeout=2.0)
     except subprocess.TimeoutExpired:

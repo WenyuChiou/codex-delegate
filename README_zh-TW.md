@@ -124,6 +124,6 @@ Marketplace plugin 請從載入的 skill 使用
 `<skill-root>/scripts/run_codex.sh`；封裝內的 Bash／PowerShell wrapper
 與根目錄版本必須逐位元組一致。
 
-目前穩定 manifest 是 `0.1.5`，整合先前已合併的修補（`0.1.1`：相容性修補；`0.1.2`：不再內建預設 model；`0.1.3`：可選的 `--effort` / `-Effort` 與 `CODEX_DELEGATE_EFFORT`；`0.1.4`：可選的 `--service-tier` / `-ServiceTier` 與 `CODEX_DELEGATE_SERVICE_TIER`）。`0.1.5` 新增每個測試 session 僅執行一次、具逾時限制的 PowerShell 啟動／模組探測；個別 wrapper 測試的期限與 runtime 行為不變。
+目前穩定 manifest 是 `0.1.6`，整合先前已合併的修補（`0.1.1`：相容性修補；`0.1.2`：不再內建預設 model；`0.1.3`：可選的 `--effort` / `-Effort` 與 `CODEX_DELEGATE_EFFORT`；`0.1.4`：可選的 `--service-tier` / `-ServiceTier` 與 `CODEX_DELEGATE_SERVICE_TIER`；`0.1.5`：具逾時限制的 PowerShell 啟動探測），並於 `0.1.6` 加入 Windows `node codex.js` shim 繞過、可選 `--stdin-prompt` / `-StdinPrompt`、MSYS2 `--brief-file` 正規化、子目錄 Git `files_changed`、無 BOM 的 PS 5.1 sidecar、具上限 `--timeout`、`--strict-exit` 與可選 `--scope-check`。
 版本、`-C` 工作目錄契約與未驗證項目見
 [相容性紀錄](skills/codex-delegate/references/runtime-compatibility.md)。

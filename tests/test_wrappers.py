@@ -2002,3 +2002,78 @@ def test_run_codex_ps1_scope_check_lifecycle(tmp_path: Path) -> None:
     assert result_fail["status"] == "error"
     assert result_fail["scope_check"] == {"passed": False, "exit_code": 1}
 
+
+@pytest.mark.skipif(_BASH is None, reason="bash not available")
+def test_run_codex_sh_timeout_kills_sigterm_trapping_descendant(tmp_path: Path) -> None:
+    """Timeout must SIGKILL SIGTERM-ignoring descendants even if the leader exits on SIGTERM."""
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    fake_codex = tmp_path / "fake_sigterm_trap.sh"
+    fake_codex.write_text(
+        "#!/usr/bin/env bash\n"
+        "( trap '' TERM; echo 'descendant alive'; sleep 45 ) &\n"
+        "wait\n",
+        encoding="utf-8",
+        newline="\n",
+    )
+
+    log_file = repo / ".ai" / "timeout_sigterm.txt"
+    t0 = time.monotonic()
+    proc = _run_sh(repo, fake_codex, ["--prompt", "hang", "--log-file", to_bash_path(log_file), "--timeout", "2"])
+    elapsed = time.monotonic() - t0
+
+    assert proc.returncode == 124, proc.stderr
+    assert elapsed < 25.0, f"timeout took too long: {elapsed:.1f}s"
+    assert "descendant alive" in log_file.read_text(encoding="utf-8")
+
+
+@pytest.mark.skipif(_POWERSHELL is None, reason="PowerShell runtime not on PATH")
+def test_run_codex_ps1_stdin_prompt_timeout_when_child_stalls(tmp_path: Path) -> None:
+    """Large -StdinPrompt on a stalled child must still respect -Timeout instead of blocking on pipe write."""
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    sleeper_py = tmp_path / "stall_no_stdin.py"
+    sleeper_py.write_text(
+        "import time\nprint('stalled without reading stdin', flush=True)\ntime.sleep(45)\n",
+        encoding="utf-8",
+    )
+    if sys.platform == "win32":
+        fake_codex = tmp_path / "codex.cmd"
+        fake_codex.write_text(f'@echo off\r\n"{sys.executable}" "{sleeper_py}"\r\n', encoding="utf-8")
+    else:
+        fake_codex = tmp_path / "codex.sh"
+        fake_codex.write_text(f'#!/usr/bin/env bash\nexec "{sys.executable}" "{sleeper_py}"\n', encoding="utf-8", newline="\n")
+        fake_codex.chmod(0o755)
+
+    log_file = repo / ".ai" / "stdin_timeout_ps.txt"
+    driver_ps1 = tmp_path / "invoke_large_stdin.ps1"
+    driver_ps1.write_text(
+        f"$largePrompt = 'x' * 262144\n"
+        f"& '{ROOT / 'scripts' / 'run_codex.ps1'}' "
+        f"-Prompt $largePrompt "
+        f"-Repo '{repo}' "
+        f"-LogFile '{log_file}' "
+        f"-StdinPrompt -Timeout 2\n"
+        f"exit $LASTEXITCODE\n",
+        encoding="utf-8",
+    )
+
+    env = os.environ.copy()
+    env["CODEX_PATH"] = str(fake_codex)
+    env["CODEX_DELEGATE_ALLOW_INLINE"] = "1"
+
+    t0 = time.monotonic()
+    proc = subprocess.run(
+        [_POWERSHELL, "-NoLogo", "-NoProfile", "-File", str(driver_ps1)],
+        capture_output=True, text=True, env=env, check=False,
+    )
+    elapsed = time.monotonic() - t0
+
+    assert proc.returncode == 124, proc.stderr
+    assert elapsed < 25.0, f"timeout took too long: {elapsed:.1f}s"
+    assert "stalled without reading stdin" in log_file.read_text(encoding="utf-8")
+    result = json.loads(Path(str(log_file) + ".result.json").read_text(encoding="utf-8"))
+    assert result["status"] == "error"
+    assert "timed out" in result["summary"].lower()
+
+
