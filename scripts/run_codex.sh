@@ -175,6 +175,7 @@ if ! [[ "$TIMEOUT" =~ ^[0-9]+$ ]]; then
     echo "Error: --timeout must be a non-negative integer (seconds); got '$TIMEOUT'" >&2
     exit 2
 fi
+TIMEOUT="$((10#$TIMEOUT))"
 
 # --effort wins over CODEX_DELEGATE_EFFORT, which lets delegation default to a
 # cheaper effort without touching the interactive ~/.codex/config.toml.

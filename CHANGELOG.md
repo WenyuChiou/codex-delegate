@@ -11,6 +11,16 @@ marketplace; see that repo's CHANGELOG for the catalog-side history.
 
 ## [Unreleased]
 
+## [0.1.7] - 2026-12-02
+
+### Fixed
+
+- `scripts/run_codex.sh` (and `skills/codex-delegate/scripts/run_codex.sh`
+  mirror): normalize `--timeout` as base-10 (`TIMEOUT="$((10#$TIMEOUT))"`)
+  immediately after integer validation so zero-padded values like `08` or
+  `00` parse as decimal rather than triggering Bash octal
+  `value too great for base` errors.
+
 ## [0.1.6] - 2026-12-01
 
 ### Added
@@ -261,7 +271,8 @@ The wrapper default model changed during 0.x development:
   among multiple Codex sessions are handled by `research-hub-multi-ai`
   in the `ai-research-skills` catalog, not by this skill alone.
 
-[Unreleased]: https://github.com/WenyuChiou/codex-delegate/compare/v0.1.6...HEAD
+[Unreleased]: https://github.com/WenyuChiou/codex-delegate/compare/v0.1.7...HEAD
+[0.1.7]: https://github.com/WenyuChiou/codex-delegate/compare/v0.1.6...v0.1.7
 [0.1.6]: https://github.com/WenyuChiou/codex-delegate/compare/v0.1.5...v0.1.6
 [0.1.5]: https://github.com/WenyuChiou/codex-delegate/compare/v0.1.4...v0.1.5
 [0.1.4]: https://github.com/WenyuChiou/codex-delegate/compare/v0.1.0...v0.1.4

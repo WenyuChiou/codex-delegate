@@ -117,14 +117,15 @@ from the loaded skill; the host resolves the plugin's versioned installation pat
 For direct portable-skill installations, use `<skill-root>/scripts/run_codex.sh`.
 Do not assume marketplace plugins live in `~/.claude/skills/`.
 
-Current stable manifest: `0.1.6`, collecting the previously merged patches (`0.1.1`:
+Current stable manifest: `0.1.7`, collecting the previously merged patches (`0.1.1`:
 compatibility fixes; `0.1.2`: no built-in default model; `0.1.3`: optional
 `--effort` / `-Effort` and `CODEX_DELEGATE_EFFORT`; `0.1.4`: optional
 `--service-tier` / `-ServiceTier` and `CODEX_DELEGATE_SERVICE_TIER`; `0.1.5`:
-bounded PowerShell startup probe) and `0.1.6` hardening (Windows `node codex.js`
-shim bypass, opt-in `--stdin-prompt` / `-StdinPrompt`, MSYS2 `--brief-file`
-normalization, subdirectory Git `files_changed`, BOM-free PS 5.1 sidecars,
-bounded `--timeout`, `--strict-exit`, and opt-in `--scope-check`). See [runtime/package compatibility](skills/codex-delegate/references/runtime-compatibility.md)
+bounded PowerShell startup probe; `0.1.6`: Windows `node codex.js` shim bypass,
+opt-in `--stdin-prompt` / `-StdinPrompt`, MSYS2 `--brief-file` normalization,
+subdirectory Git `files_changed`, BOM-free PS 5.1 sidecars, bounded `--timeout`,
+`--strict-exit`, and opt-in `--scope-check`) and `0.1.7` fix (base-10
+normalization for zero-padded `--timeout` values in `run_codex.sh`). See [runtime/package compatibility](skills/codex-delegate/references/runtime-compatibility.md)
 for the observed CLI version, current primary docs, and verification limits.
 
 Default scope is `user` (this OS account, all projects). Add

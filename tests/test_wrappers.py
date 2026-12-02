@@ -2077,3 +2077,49 @@ def test_run_codex_ps1_stdin_prompt_timeout_when_child_stalls(tmp_path: Path) ->
     assert "timed out" in result["summary"].lower()
 
 
+@pytest.mark.skipif(_BASH is None, reason="bash not available")
+def test_run_codex_sh_timeout_zero_padded_decimal_exits_124(tmp_path: Path) -> None:
+    """Zero-padded --timeout 08 must parse as decimal 8, not Bash octal."""
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    fake_codex = tmp_path / "fake_hang.sh"
+    fake_codex.write_text(
+        "#!/usr/bin/env bash\n"
+        "echo 'partial stdout before hang'\n"
+        "sleep 60 &\n"
+        "wait\n",
+        encoding="utf-8",
+        newline="\n",
+    )
+
+    log_file = repo / ".ai" / "timeout_08.txt"
+    t0 = time.monotonic()
+    proc = _run_sh(repo, fake_codex, ["--prompt", "hang", "--log-file", to_bash_path(log_file), "--timeout", "08"])
+    elapsed = time.monotonic() - t0
+
+    assert proc.returncode == 124, proc.stderr
+    assert "value too great for base" not in proc.stderr
+    assert "Codex timed out after 8s" in proc.stderr
+    assert elapsed < 40.0, f"timeout took too long: {elapsed:.1f}s"
+    result = json.loads(Path(str(log_file) + ".result.json").read_text(encoding="utf-8"))
+    assert result["status"] == "error"
+    assert "timed out after 8s" in result["summary"].lower()
+
+
+@pytest.mark.skipif(_BASH is None, reason="bash not available")
+def test_run_codex_sh_timeout_double_zero_disables_timeout(tmp_path: Path) -> None:
+    """Zero-padded --timeout 00 normalizes to 0 (timeout disabled)."""
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    fake_codex = tmp_path / "fake_ok.sh"
+    fake_codex.write_text("#!/usr/bin/env bash\necho 'ok'\n", encoding="utf-8", newline="\n")
+
+    log_file = repo / ".ai" / "timeout_00.txt"
+    proc = _run_sh(repo, fake_codex, ["--prompt", "ok", "--log-file", to_bash_path(log_file), "--timeout", "00"])
+
+    assert proc.returncode == 0, proc.stderr
+    assert "value too great for base" not in proc.stderr
+    result = json.loads(Path(str(log_file) + ".result.json").read_text(encoding="utf-8"))
+    assert result["status"] == "success"
+
+
