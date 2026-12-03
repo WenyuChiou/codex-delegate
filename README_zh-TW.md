@@ -1,129 +1,114 @@
 # Codex Delegate
 
-> [English](README.md)
+> [English](README.md) · [執行時期相容性](skills/codex-delegate/references/runtime-compatibility.md)
 
-`codex-delegate` 是一個給 Claude 使用的 skill，目的是把 Codex CLI 當成「implementation-heavy coding work」的執行專家，同時把規劃、審核、驗收留在 Claude。
+透過同步的 Bash／PowerShell wrapper，將高實作量、低架構風險的編碼任務委派給 **OpenAI Codex CLI (`codex`)** 執行，同時把規劃、審查與最終驗收留在主控 agent（目前版本：`0.1.7`）。
 
-## 定位
+> 屬於 [ai-research-skills](https://github.com/WenyuChiou/ai-research-skills) 生態，並收錄於 [**agentic AI 學習路線圖**](https://github.com/WenyuChiou/awesome-agentic-ai-zh) §13。
 
-這個 skill 適合「很花 token，但不需要太多高階判斷」的任務，例如：
+---
 
-- 多檔案實作
-- 機械式重構
-- boilerplate 生成
-- 測試骨架生成
-- 大量批次修改
+## 適用場景（與不適用場景）
 
-不適合的任務包括：
+| 適合交給 `codex-delegate` | 必須留在主控 agent 親自處理 |
+|---|---|
+| 多檔案實作、樣板（boilerplate）生成 | 架構與 API 邊界決策 |
+| 機械式重構、大範圍規則替換 | 根本原因除錯（root-cause debugging）與安全性審查 |
+| 有明確斷言可測的測試骨架撰寫 | 需求尚未釐清的任務或最終完成判定 |
 
-- 架構決策
-- root-cause debugging
-- 安全性審查
-- 需求本身還不清楚的工作
+> **核心原則：** Wrapper 回傳成功（`exit 0`）不等於任務驗收通過，最終 diff 審查與測試判定仍由主控 agent 負責。
 
-## 這版更新重點
+---
 
-- 明確區分 Claude、Codex、Gemini 的分工
-- 新增 supervisor acceptance gate
-- wrapper 會輸出機器可讀的 `<log>.result.json`
-- 新增 bash / PowerShell wrapper regression tests
+## 快速安裝
 
-## 核心工作流
-
-1. Claude 先寫 task file，定義範圍與限制。
-2. Claude 透過 wrapper 同步啟動 Codex。
-3. Wrapper 產出 sentinel 檔與 `result.json`。
-4. Claude 讀 diff、跑驗證，再決定是否接受結果。
-
-重點是：wrapper 成功不等於任務真正驗收通過。最終判斷仍然在 Claude。
-
-## 與 `openai/codex-plugin-cc` 的關係
-
-OpenAI 有官方的 Codex × Claude Code 整合：
-[`openai/codex-plugin-cc`](https://github.com/openai/codex-plugin-cc)。它是一個
-功能完整、以 broker 為核心的 plugin — 跟這個 skill 是不同的設計取向。兩者
-互補；下表是幫你選擇，不是排名。
-
-| 面向 | `codex-delegate`（本 repo） | `openai/codex-plugin-cc` |
-|---|---|---|
-| 形式 | 單一 Claude Code skill | 多指令 plugin 套件 |
-| 執行模型 | 輕量**同步** wrapper：執行 → 寫 `result.json` → 結束 | 常駐 **broker** process + 背景任務 |
-| 任務追蹤 | 刻意不做 — 一次執行、一份結果 | `/codex:status`、`/codex:result`、`/codex:cancel` |
-| 呼叫方式 | Claude 呼叫 skill，wrapper 腳本跑 Codex | Slash 指令（`/codex:review`、`/codex:rescue`…）加上主動式 subagent |
-| 審核關卡 | Claude 自己的驗收 gate（`skills/codex-delegate/references/review-checklist.md`） | 可選的 `Stop`-hook review gate |
-| 平台 | `bash` + PowerShell wrapper，Windows 實測，不需 Node | Node.js 18.18+ runtime |
-| 委派路由 | Claude / Codex / Gemini 三方路由表 | 以 Codex 為主 |
-| 維護者 · 授權 | Wenyu Chiou · MIT | OpenAI · Apache-2.0 |
-
-簡單說：想要背景非同步任務、slash 指令 UX、OpenAI 官方維護的整合 → 用
-`codex-plugin-cc`。想要一個輕量、同步、由 supervisor 把關、Windows 與 Linux
-行為一致、並能在 Claude / Codex / Gemini 之間路由的 skill → 用
-`codex-delegate`。
-
-`codex-delegate` 也借用了官方 plugin 的東西：prompt 工程的 reference
-（`skills/codex-delegate/references/codex-prompt-blocks.md`）就是改編自它的
-`gpt-5-4-prompting` skill（Apache-2.0）。
-
-## 專案結構
-
-```text
-codex-delegate/
-├── .claude-plugin/plugin.json
-├── README.md
-├── README_zh-TW.md
-├── scripts/                  # canonical wrappers for repository consumers
-│   ├── run_codex.sh
-│   └── run_codex.ps1
-├── skills/codex-delegate/
-│   ├── SKILL.md
-│   ├── scripts/              # byte-identical, self-contained skill mirrors
-│   └── references/
-└── tests/
-```
-
-## 測試
-
-```bash
-python -m pytest -q
-```
-
-目前測試涵蓋：
-
-- success path 的 `result.json` 輸出
-- PowerShell wrapper contract 行為
-- `--model` / `--effort` / `--service-tier` 只有指定時才傳給 Codex，含 `CODEX_DELEGATE_EFFORT`、`CODEX_DELEGATE_SERVICE_TIER` 預設值與無效值拒絕
-
-## 安裝
-
-**1. 從 [`ai-research-skills` Claude Code marketplace](https://github.com/WenyuChiou/ai-research-skills) 裝 skill：**
+**1. 從 `ai-research-skills` 安裝：**
 
 ```bash
 claude plugin marketplace add WenyuChiou/ai-research-skills
-claude plugin install codex-delegate@ai-research-skills
+claude plugin install codex-delegate@ai-research-skills --scope user
 ```
 
-Default scope 是 `user`（這個 OS 使用者帳號全域）。要只裝在當下 project
-加 `--scope project`。
-
-**2. 確認環境裡有 Codex CLI：**
+**2. 確認系統 `$PATH` 已安裝 Codex CLI：**
 
 ```bash
 npm install -g @openai/codex
 codex --version
 ```
 
-## License
+使用 marketplace plugin 時請呼叫 `bash "${CLAUDE_PLUGIN_ROOT}/scripts/run_codex.sh"`（直接安裝 skill 目錄時使用 `<skill-root>/scripts/run_codex.sh`）。
+
+---
+
+## 核心流程與用法
+
+1. 先撰寫任務書（brief），定義允許修改的路徑、限制與驗收檢查。
+2. 透過同步 wrapper 執行 Codex（Bash 用 `scripts/run_codex.sh`，Windows PowerShell 用 `scripts/run_codex.ps1`）。
+3. Wrapper 會控管逾時、輸出 sentinel 與機器可讀的 `<log>.result.json`，並支援可選 `--scope-check`。
+4. 主控 agent 檢視 diff 與測試結果後再決定是否採納。
+
+```bash
+# Bash (macOS / Linux / Git Bash)
+bash scripts/run_codex.sh --brief-file .ai/task.md --log-file .ai/task.log \
+  --timeout 180 --scope-check --allowed src/target.py
+```
+
+```powershell
+# Windows PowerShell
+pwsh -File scripts/run_codex.ps1 -BriefFile .ai\task.md -LogFile .ai\task.log `
+  -Timeout 180 -ScopeCheck -Allowed src\target.py
+```
+
+---
+
+## 與 `openai/codex-plugin-cc` 及相鄰通道的關係
+
+[`openai/codex-plugin-cc`](https://github.com/openai/codex-plugin-cc) 是 OpenAI 官方以常駐 broker 為核心的 Claude Code plugin；[`antigravity-delegate`](https://github.com/WenyuChiou/antigravity-delegate) 則是以 Google Antigravity CLI（`agy`）執行相同同步 brief／wrapper 模式。可依需求選擇：
+
+| 面向 | `codex-delegate`（本 repo） | `openai/codex-plugin-cc` |
+|---|---|---|
+| 形式 | 單一可攜式 Claude Code skill（`Bash` + PowerShell） | 多指令 plugin 套件（需 `Node.js 18.18+`） |
+| 執行模型 | 輕量**同步** wrapper：執行 → 寫 `result.json` → 結束 | 常駐 **broker** process + 背景任務 |
+| 呼叫與追蹤 | 任務書 + 單次執行（含 `--strict-exit`、`--scope-check`） | Slash 指令（`/codex:review`、`/codex:rescue`、`/codex:status`） |
+| 審核關卡 | 主控 agent 驗收清單（`skills/codex-delegate/references/review-checklist.md`） | 可選的 `Stop`-hook review gate |
+| 相容性 | 保留 `.ai` 任務書、`result.json`／sentinel、Windows `node codex.js` shim 繞過 | 原生 broker 執行期 |
+| 維護者 · 授權 | Wenyu Chiou · MIT | OpenAI · Apache-2.0 |
+
+`codex-delegate` 亦改編了 `openai/codex-plugin-cc` 中 `gpt-5-4-prompting`（Apache-2.0）的提示詞區塊至 [`codex-prompt-blocks.md`](skills/codex-delegate/references/codex-prompt-blocks.md)。
+
+---
+
+## 目錄結構與離線測試
+
+```text
+codex-delegate/
+├── .claude-plugin/plugin.json
+├── scripts/                      # 根目錄規範 wrapper（run_codex.sh、run_codex.ps1）
+├── skills/codex-delegate/
+│   ├── SKILL.md                  # 路由規則與主控驗收關卡
+│   ├── scripts/                  # 與根目錄逐位元組一致的套件複本
+│   └── references/               # 提示詞區塊、驗收清單與相容性文件
+└── tests/                        # 離線合約與 PowerShell 一致性測試
+```
+
+執行測試：
+
+```bash
+python -m pytest -q
+```
+
+<details>
+<summary>版本更新紀錄（0.1.1 – 0.1.7）與相容性細節</summary>
+
+- **`0.1.7`**：修正 `run_codex.sh` 對補零 `--timeout` 值的十進位解析（`10#$TIMEOUT`）。
+- **`0.1.6`**：Windows `node codex.js` shim 繞過、可選 `--stdin-prompt` / `-StdinPrompt`、MSYS2 `--brief-file` 正規化、子目錄 Git `files_changed`、無 BOM 的 PowerShell 5.1 sidecar、具上限 `--timeout`、`--strict-exit` 與可選 `--scope-check`。
+- **`0.1.5`**：具逾時上限的 PowerShell 啟動探測。
+- **`0.1.3` – `0.1.4`**：可選 `--effort` / `-Effort` 與 `--service-tier` / `-ServiceTier`（含 `CODEX_DELEGATE_EFFORT`、`CODEX_DELEGATE_SERVICE_TIER` 預設值）。
+- **`0.1.1` – `0.1.2`**：相容性修補並移除內建預設模型鎖定。
+- 詳見 [執行時期相容性紀錄](skills/codex-delegate/references/runtime-compatibility.md) 中的 CLI 版本、`-C` 工作目錄行為與驗證邊界。
+
+</details>
+
+## 授權
 
 MIT
-
-## 執行與封裝相容性
-
-Marketplace plugin 請從載入的 skill 使用
-`bash "${CLAUDE_PLUGIN_ROOT}/scripts/run_codex.sh"`，不要假設 plugin
-安裝在 `~/.claude/skills/`。直接安裝 skill 目錄時使用
-`<skill-root>/scripts/run_codex.sh`；封裝內的 Bash／PowerShell wrapper
-與根目錄版本必須逐位元組一致。
-
-目前穩定 manifest 是 `0.1.7`，整合先前已合併的修補（`0.1.1`：相容性修補；`0.1.2`：不再內建預設 model；`0.1.3`：可選的 `--effort` / `-Effort` 與 `CODEX_DELEGATE_EFFORT`；`0.1.4`：可選的 `--service-tier` / `-ServiceTier` 與 `CODEX_DELEGATE_SERVICE_TIER`；`0.1.5`：具逾時限制的 PowerShell 啟動探測；`0.1.6`：Windows `node codex.js` shim 繞過、可選 `--stdin-prompt` / `-StdinPrompt`、MSYS2 `--brief-file` 正規化、子目錄 Git `files_changed`、無 BOM 的 PS 5.1 sidecar、具上限 `--timeout`、`--strict-exit` 與可選 `--scope-check`），並於 `0.1.7` 修正 `run_codex.sh` 對補零 `--timeout` 值的十進位解析。
-版本、`-C` 工作目錄契約與未驗證項目見
-[相容性紀錄](skills/codex-delegate/references/runtime-compatibility.md)。
