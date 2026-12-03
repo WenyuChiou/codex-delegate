@@ -1,135 +1,33 @@
 # Codex Delegate
 
-> [繁體中文](README_zh-TW.md)
+> [繁體中文](README_zh-TW.md) · [Runtime compatibility](skills/codex-delegate/references/runtime-compatibility.md)
 
-`codex-delegate` is a Claude-oriented skill for using Codex CLI as an execution specialist for implementation-heavy coding work while keeping planning, review, and acceptance in Claude.
+Delegate bounded, implementation-heavy coding work to **OpenAI Codex CLI (`codex`)** through synchronous Bash/PowerShell wrappers — while keeping planning, review, and final acceptance in your primary agent (`v0.1.7`).
 
-> 📚 Part of the [**agentic AI learning roadmap**](https://github.com/WenyuChiou/awesome-agentic-ai-zh) — a 7-stage curated path for building agentic AI, multilingual (zh-TW · zh-CN · English). This skill is referenced in §13 (Multi-LLM Delegation).
+> Part of [ai-research-skills](https://github.com/WenyuChiou/ai-research-skills) and referenced in §13 of the [agentic AI learning roadmap](https://github.com/WenyuChiou/awesome-agentic-ai-zh).
 
-## Positioning
+---
 
-This skill is for tasks that are expensive in tokens but cheap in judgment:
+## When to use (and when not to)
 
-- multi-file implementation
-- mechanical refactors
-- boilerplate generation
-- test scaffolding
-- large batch edits
+| Good fit | Keep in your primary agent |
+|---|---|
+| Multi-file implementation & boilerplate generation | Architecture and API design decisions |
+| Mechanical refactors & large batch edits | Root-cause debugging & security review |
+| Test scaffolding with runnable assertions | Ambiguous specs or completion verdicts |
 
-It is not meant for architecture, root-cause debugging, security review, or ambiguous product decisions.
+> **Core rule:** Wrapper success (`exit 0`) is never final acceptance — always review the diff and run verification before accepting changes.
 
-## What Changed In This Version
+---
 
-- clearer routing boundary between Claude, Codex, and Gemini
-- explicit supervisor acceptance gate
-- machine-readable wrapper output via `<log>.result.json`
-- regression tests for bash and PowerShell wrappers
+## Quick install
 
-## Core Pattern
-
-1. Claude writes a task file describing scope and constraints.
-2. Claude launches Codex synchronously through the wrapper.
-3. The wrapper emits sentinel files plus `result.json`.
-4. Claude reviews the diff and runs verification before accepting the result.
-
-Wrapper success is not final acceptance. Claude still owns the judgment.
-
-## Relation to `openai/codex-plugin-cc`
-
-OpenAI ships an official Codex integration for Claude Code,
-[`openai/codex-plugin-cc`](https://github.com/openai/codex-plugin-cc). It is a
-capable, broker-based plugin — and a different design point from this skill.
-The two are complementary; the table below is meant to help you pick, not to
-rank them.
-
-For a normal Claude Code integration, prefer the official plugin when its
-runtime fits your environment. Retain this wrapper as a minimal compatibility
-adapter when an existing workflow requires `.ai` briefs, the legacy
-`result.json`/sentinel contract, a synchronous one-shot process, or the
-PowerShell/Bash distribution. Do not add a second broker here. Neither this
-wrapper nor its brief template has demonstrated better coding quality or
-lower total model cost than the official plugin on matched live tasks.
-
-| Aspect | `codex-delegate` (this repo) | `openai/codex-plugin-cc` |
-|---|---|---|
-| Form | A single Claude Code skill | A multi-command plugin suite |
-| Execution model | Thin **synchronous** wrapper: run → write `result.json` → exit | Persistent **broker** process with background jobs |
-| Job tracking | None by design — one run, one result | `/codex:status`, `/codex:result`, `/codex:cancel` |
-| Invocation | Claude invokes the skill; the wrapper script runs Codex | Slash commands (`/codex:review`, `/codex:rescue`, …) plus a proactive subagent |
-| Review gate | Claude's own acceptance gate (`skills/codex-delegate/references/review-checklist.md`) | Optional `Stop`-hook review gate |
-| Platform | `bash` + PowerShell wrappers, Windows-tested, no Node runtime | Node.js 18.18+ runtime |
-| Delegate routing | Claude supervisor / Codex mechanical execution guidance | Codex-focused |
-| Maintainer · License | Wenyu Chiou · MIT | OpenAI · Apache-2.0 |
-
-In short: reach for `codex-plugin-cc` when you want background async jobs, a
-slash-command UX, and an OpenAI-maintained integration. Reach for
-`codex-delegate` when you need a thin, synchronous compatibility adapter with
-the existing result contract. The supervisor must still verify scope and
-tests; the wrapper is not an acceptance engine. Hosted Windows/Linux fixture
-tests verify transport behavior, not native Claude loading or model quality.
-
-`codex-delegate` also borrows from the official plugin: the prompt-engineering
-reference (`skills/codex-delegate/references/codex-prompt-blocks.md`) is adapted
-from its `gpt-5-4-prompting` skill (Apache-2.0).
-
-## Repository Layout
-
-```text
-codex-delegate/
-├── .claude-plugin/plugin.json
-├── README.md
-├── README_zh-TW.md
-├── scripts/                  # canonical wrappers for repository consumers
-│   ├── run_codex.sh
-│   └── run_codex.ps1
-├── skills/codex-delegate/
-│   ├── SKILL.md
-│   ├── scripts/              # byte-identical, self-contained skill mirrors
-│   └── references/
-└── tests/
-```
-
-## Testing
-
-```bash
-python -m pytest -q
-```
-
-Current wrapper tests cover:
-
-- result contracts, quota/error classification, stdin closure, and changed-file snapshots
-- caller-relative/repo-relative brief resolution when Codex uses a different working root
-- canonical/packaged wrapper parity and isolated portable-skill execution
-- `--model` / `--effort` / `--service-tier` pass-through only when given, including the `CODEX_DELEGATE_EFFORT` and `CODEX_DELEGATE_SERVICE_TIER` defaults and invalid-value refusal
-- PowerShell parity (runs with pwsh or Windows PowerShell when available)
-
-## Installation
-
-**1. Install the skill** via the [`ai-research-skills` Claude Code marketplace](https://github.com/WenyuChiou/ai-research-skills):
+**1. Install via `ai-research-skills`:**
 
 ```bash
 claude plugin marketplace add WenyuChiou/ai-research-skills
-claude plugin install codex-delegate@ai-research-skills
+claude plugin install codex-delegate@ai-research-skills --scope user
 ```
-
-For a marketplace plugin, invoke `bash "${CLAUDE_PLUGIN_ROOT}/scripts/run_codex.sh"`
-from the loaded skill; the host resolves the plugin's versioned installation path.
-For direct portable-skill installations, use `<skill-root>/scripts/run_codex.sh`.
-Do not assume marketplace plugins live in `~/.claude/skills/`.
-
-Current stable manifest: `0.1.7`, collecting the previously merged patches (`0.1.1`:
-compatibility fixes; `0.1.2`: no built-in default model; `0.1.3`: optional
-`--effort` / `-Effort` and `CODEX_DELEGATE_EFFORT`; `0.1.4`: optional
-`--service-tier` / `-ServiceTier` and `CODEX_DELEGATE_SERVICE_TIER`; `0.1.5`:
-bounded PowerShell startup probe; `0.1.6`: Windows `node codex.js` shim bypass,
-opt-in `--stdin-prompt` / `-StdinPrompt`, MSYS2 `--brief-file` normalization,
-subdirectory Git `files_changed`, BOM-free PS 5.1 sidecars, bounded `--timeout`,
-`--strict-exit`, and opt-in `--scope-check`) and `0.1.7` fix (base-10
-normalization for zero-padded `--timeout` values in `run_codex.sh`). See [runtime/package compatibility](skills/codex-delegate/references/runtime-compatibility.md)
-for the observed CLI version, current primary docs, and verification limits.
-
-Default scope is `user` (this OS account, all projects). Add
-`--scope project` to install only for the current project.
 
 **2. Make sure Codex CLI is on `$PATH`:**
 
@@ -137,6 +35,79 @@ Default scope is `user` (this OS account, all projects). Add
 npm install -g @openai/codex
 codex --version
 ```
+
+From a marketplace plugin, invoke `bash "${CLAUDE_PLUGIN_ROOT}/scripts/run_codex.sh"` (portable installs use `<skill-root>/scripts/run_codex.sh`).
+
+---
+
+## How it works
+
+1. Write a task brief file defining allowed files, constraints, and acceptance checks.
+2. Run the synchronous wrapper (`scripts/run_codex.sh` on Bash or `scripts/run_codex.ps1` on Windows PowerShell).
+3. The wrapper enforces timeouts, emits sentinel files plus machine-readable `<log>.result.json`, and supports opt-in `--scope-check`.
+4. Your primary agent reads the diff, runs tests, and accepts or rejects the result.
+
+```bash
+# Bash (macOS / Linux / Git Bash)
+bash scripts/run_codex.sh --brief-file .ai/task.md --log-file .ai/task.log \
+  --timeout 180 --scope-check --allowed src/target.py
+```
+
+```powershell
+# Windows PowerShell
+pwsh -File scripts/run_codex.ps1 -BriefFile .ai\task.md -LogFile .ai\task.log `
+  -Timeout 180 -ScopeCheck -Allowed src\target.py
+```
+
+---
+
+## Relation to `openai/codex-plugin-cc` & sibling lanes
+
+[`openai/codex-plugin-cc`](https://github.com/openai/codex-plugin-cc) is OpenAI's broker-based plugin suite for Claude Code; [`antigravity-delegate`](https://github.com/WenyuChiou/antigravity-delegate) provides the same synchronous brief/wrapper pattern backed by Google Antigravity CLI (`agy`). Pick the fit for your environment:
+
+| Aspect | `codex-delegate` (this repo) | `openai/codex-plugin-cc` |
+|---|---|---|
+| Form | Single portable Claude Code skill (`Bash` + PowerShell) | Multi-command plugin suite (`Node.js 18.18+`) |
+| Execution model | Thin **synchronous** wrapper: run → write `result.json` → exit | Persistent **broker** process with background jobs |
+| Invocation & tracking | Skill brief + one-shot wrapper (`--strict-exit`, `--scope-check`) | Slash commands (`/codex:review`, `/codex:rescue`, `/codex:status`) |
+| Review gate | Primary-agent acceptance checklist (`skills/codex-delegate/references/review-checklist.md`) | Optional `Stop`-hook review gate |
+| Compatibility | Preserves `.ai` briefs, `result.json`/sentinels, Windows `node codex.js` shim bypass | Native broker runtime |
+| Maintainer · License | Wenyu Chiou · MIT | OpenAI · Apache-2.0 |
+
+`codex-delegate` also adapts prompt blocks from `openai/codex-plugin-cc`'s `gpt-5-4-prompting` skill (Apache-2.0) in [`codex-prompt-blocks.md`](skills/codex-delegate/references/codex-prompt-blocks.md).
+
+---
+
+## Repository layout & tests
+
+```text
+codex-delegate/
+├── .claude-plugin/plugin.json
+├── scripts/                      # Canonical wrappers (run_codex.sh, run_codex.ps1)
+├── skills/codex-delegate/
+│   ├── SKILL.md                  # Routing & supervisor acceptance gate
+│   ├── scripts/                  # Byte-identical portable mirrors
+│   └── references/               # Prompt blocks, review checklist, runtime compatibility
+└── tests/                        # Offline contract & PowerShell parity tests
+```
+
+Run the test suite:
+
+```bash
+python -m pytest -q
+```
+
+<details>
+<summary>Release history (0.1.1 – 0.1.7) & compatibility details</summary>
+
+- **`0.1.7`**: Base-10 normalization (`10#$TIMEOUT`) for zero-padded `--timeout` values in `run_codex.sh`.
+- **`0.1.6`**: Windows `node codex.js` shim bypass, opt-in `--stdin-prompt` / `-StdinPrompt`, MSYS2 `--brief-file` normalization, subdirectory Git `files_changed`, BOM-free PowerShell 5.1 sidecars, bounded `--timeout`, `--strict-exit`, and opt-in `--scope-check`.
+- **`0.1.5`**: Bounded PowerShell startup probe.
+- **`0.1.3` – `0.1.4`**: Optional `--effort` / `-Effort` and `--service-tier` / `-ServiceTier` pass-through (plus `CODEX_DELEGATE_EFFORT` / `CODEX_DELEGATE_SERVICE_TIER`).
+- **`0.1.1` – `0.1.2`**: Compatibility fixes and removal of built-in default model pins.
+- See [runtime/package compatibility](skills/codex-delegate/references/runtime-compatibility.md) for CLI versions, `-C` working directory behavior, and verification limits.
+
+</details>
 
 ## License
 
