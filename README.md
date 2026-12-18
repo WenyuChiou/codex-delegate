@@ -1,5 +1,8 @@
 # Codex Delegate
 
+[![tests](https://github.com/WenyuChiou/codex-delegate/actions/workflows/test.yml/badge.svg)](https://github.com/WenyuChiou/codex-delegate/actions/workflows/test.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+
 > [繁體中文](README_zh-TW.md) · [Runtime compatibility](skills/codex-delegate/references/runtime-compatibility.md)
 
 Delegate bounded, implementation-heavy coding work to **OpenAI Codex CLI (`codex`)** through synchronous Bash/PowerShell wrappers — while keeping planning, review, and final acceptance in your primary agent (`v0.1.7`).
@@ -38,6 +41,11 @@ codex --version
 
 From a marketplace plugin, invoke `bash "${CLAUDE_PLUGIN_ROOT}/scripts/run_codex.sh"` (portable installs use `<skill-root>/scripts/run_codex.sh`).
 
+| Client | How to load |
+|---|---|
+| **Claude Code** | Install via `ai-research-skills` marketplace above |
+| **Antigravity / Codex CLI / Gemini CLI / Cursor** | Copy `skills/codex-delegate/` (`SKILL.md`, `scripts/`, `references/`) into workspace `.agents/skills/` or your host's skills directory |
+
 ---
 
 ## How it works
@@ -54,10 +62,12 @@ bash scripts/run_codex.sh --brief-file .ai/task.md --log-file .ai/task.log \
 ```
 
 ```powershell
-# Windows PowerShell
-pwsh -File scripts/run_codex.ps1 -BriefFile .ai\task.md -LogFile .ai\task.log `
+# Windows PowerShell 5.1+ (powershell or pwsh)
+powershell -File scripts/run_codex.ps1 -BriefFile .ai\task.md -LogFile .ai\task.log `
   -Timeout 180 -ScopeCheck -Allowed src\target.py
 ```
+
+On Windows PowerShell 5.1, ensure your execution policy allows running local `.ps1` scripts (see Microsoft's [`about_scripts`](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/about/about_scripts?view=powershell-5.1)).
 
 ---
 

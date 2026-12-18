@@ -1,7 +1,7 @@
 # Runtime and package compatibility
 
-Checked 2026-10-02. Baseline source: `438f92e`, Claude manifest `0.1.0`.
-This patch proposes manifest `0.1.1`; it is not a published release.
+Current release: `v0.1.7` (`.claude-plugin/plugin.json`).
+Historical baseline probe below was checked 2026-10-02 against source `438f92e` (Claude manifest `0.1.0` / proposed `0.1.1`); see [CHANGELOG.md](https://github.com/WenyuChiou/codex-delegate/blob/master/CHANGELOG.md) for `0.1.2`–`0.1.7` updates.
 
 ## Separate the host from the executor
 
