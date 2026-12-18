@@ -1,5 +1,8 @@
 # Codex Delegate
 
+[![tests](https://github.com/WenyuChiou/codex-delegate/actions/workflows/test.yml/badge.svg)](https://github.com/WenyuChiou/codex-delegate/actions/workflows/test.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+
 > [English](README.md) · [執行時期相容性](skills/codex-delegate/references/runtime-compatibility.md)
 
 透過同步的 Bash／PowerShell wrapper，將高實作量、低架構風險的編碼任務委派給 **OpenAI Codex CLI (`codex`)** 執行，同時把規劃、審查與最終驗收留在主控 agent（目前版本：`0.1.7`）。
@@ -38,6 +41,11 @@ codex --version
 
 使用 marketplace plugin 時請呼叫 `bash "${CLAUDE_PLUGIN_ROOT}/scripts/run_codex.sh"`（直接安裝 skill 目錄時使用 `<skill-root>/scripts/run_codex.sh`）。
 
+| 客戶端 | 載入方式 |
+|---|---|
+| **Claude Code** | 使用上方 `ai-research-skills` marketplace 指令安裝 |
+| **Antigravity / Codex CLI / Gemini CLI / Cursor** | 將 `skills/codex-delegate/`（保留 `SKILL.md`、`scripts/`、`references/`）複製到工作區 `.agents/skills/` 或目標工具的 skills 目錄 |
+
 ---
 
 ## 核心流程與用法
@@ -54,10 +62,12 @@ bash scripts/run_codex.sh --brief-file .ai/task.md --log-file .ai/task.log \
 ```
 
 ```powershell
-# Windows PowerShell
-pwsh -File scripts/run_codex.ps1 -BriefFile .ai\task.md -LogFile .ai\task.log `
+# Windows PowerShell 5.1+ (powershell 或 pwsh)
+powershell -File scripts/run_codex.ps1 -BriefFile .ai\task.md -LogFile .ai\task.log `
   -Timeout 180 -ScopeCheck -Allowed src\target.py
 ```
+
+在 Windows PowerShell 5.1 執行時，請確認執行原則允許執行本機 `.ps1` 指令碼（詳見 Microsoft [`about_scripts`](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/about/about_scripts?view=powershell-5.1) 說明）。
 
 ---
 
