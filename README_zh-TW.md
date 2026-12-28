@@ -95,9 +95,9 @@ codex-delegate/
 ├── .claude-plugin/plugin.json
 ├── scripts/                      # 根目錄規範 wrapper（run_codex.sh、run_codex.ps1）
 ├── skills/codex-delegate/
-│   ├── SKILL.md                  # 路由規則與主控驗收關卡
+│   ├── SKILL.md                  # 主控照著做的精簡步驟
 │   ├── scripts/                  # 與根目錄逐位元組一致的套件複本
-│   └── references/               # 提示詞區塊、驗收清單與相容性文件
+│   └── references/               # full-guide.md（完整版）、提示詞區塊與驗收清單
 └── tests/                        # 離線合約與 PowerShell 一致性測試
 ```
 

@@ -10,7 +10,7 @@ For paste-ready invocations, see `examples.md`.
 
 **When:** brief is long, will be re-run, or spans multiple files.
 
-The default pattern. Step 1 of the Workflow in `SKILL.md` is exactly this.
+The default pattern. Step 1 of the Workflow in `full-guide.md` is exactly this.
 
 Skeleton:
 
@@ -38,7 +38,7 @@ Skeleton:
 - Required result summary: write to .ai/codex_result_<name>.md
 ```
 
-Launch via the wrapper as documented in `SKILL.md`.
+Launch via the wrapper as documented in `full-guide.md`.
 
 ---
 

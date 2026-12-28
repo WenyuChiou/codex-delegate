@@ -9,6 +9,14 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 
 
+def _skill_text():
+    """SKILL.md plus the long version it links to."""
+    skill = ROOT / "skills/codex-delegate"
+    short = (skill / "SKILL.md").read_text(encoding="utf-8")
+    assert "](references/full-guide.md)" in short
+    return short + (skill / "references/full-guide.md").read_text(encoding="utf-8")
+
+
 @pytest.mark.parametrize("filename", ["run_codex.sh", "run_codex.ps1"])
 def test_skill_package_bundles_canonical_wrapper(filename):
     manifest = json.loads((ROOT / ".claude-plugin/plugin.json").read_text(encoding="utf-8"))
@@ -20,7 +28,7 @@ def test_skill_package_bundles_canonical_wrapper(filename):
 
 
 def test_model_guidance_uses_supported_command_and_config_shape():
-    skill = (ROOT / "skills/codex-delegate/SKILL.md").read_text(encoding="utf-8")
+    skill = _skill_text()
     selection = (ROOT / "skills/codex-delegate/references/model-selection.md").read_text(encoding="utf-8")
     assert "codex models" not in skill + selection
     assert '[model]\ndefault = ' not in selection
@@ -33,7 +41,7 @@ def test_model_guidance_uses_supported_command_and_config_shape():
 
 
 def test_noninteractive_sandbox_does_not_advertise_blanket_approval():
-    skill = (ROOT / "skills/codex-delegate/SKILL.md").read_text(encoding="utf-8")
+    skill = _skill_text()
     assert "auto-approves" not in skill
     assert "Sandbox selection is not blanket permission" in skill
     assert "approval and policy settings still apply" in skill
