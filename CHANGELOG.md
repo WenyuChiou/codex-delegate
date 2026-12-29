@@ -11,6 +11,14 @@ marketplace; see that repo's CHANGELOG for the catalog-side history.
 
 ## [Unreleased]
 
+### Changed
+
+- `SKILL.md` is now about 2 KB instead of 15 KB. The text of the long version
+  moved, unchanged apart from link paths, to `references/full-guide.md` and loads only when
+  needed. Same scores as the long version on the maintainer's offline benchmark (2 tasks, 3 runs each, stand-in CLI, one Claude model), at 33% lower cost per run. Not tested against the real CLI.
+  Paths for plain-skill installs, the raw command's sandbox flag and the exit 2
+  note were added after that test.
+
 ## [0.1.7] - 2026-12-02
 
 ### Fixed

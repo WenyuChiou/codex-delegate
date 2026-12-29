@@ -36,7 +36,7 @@ When a router has already written your task brief, the workflow shrinks:
    - From `agent-task-splitter`: `cat .coord/plan.yml` to see other agents' tasks, dependencies, success criteria.
    - From `research-hub-multi-ai`: `cat .coord/multi_ai_plan.md` for the same.
 2. **Read your task brief**: `.ai/codex_task_<NNN>_<slug>.md` (the path the router put it at).
-3. **Run the wrapper as usual** (see `SKILL.md` workflow step 2).
+3. **Run the wrapper as usual** (see `full-guide.md` workflow step 2).
 4. **Emit `result.json` per the contract** so the reconciler can verify success criteria programmatically.
 
 The brief itself follows `task-template.md`. The success-criteria checks happen at the reconciler level, not inside this skill.

@@ -95,9 +95,9 @@ codex-delegate/
 ├── .claude-plugin/plugin.json
 ├── scripts/                      # Canonical wrappers (run_codex.sh, run_codex.ps1)
 ├── skills/codex-delegate/
-│   ├── SKILL.md                  # Routing & supervisor acceptance gate
+│   ├── SKILL.md                  # Short steps the supervisor follows
 │   ├── scripts/                  # Byte-identical portable mirrors
-│   └── references/               # Prompt blocks, review checklist, runtime compatibility
+│   └── references/               # full-guide.md (long version), prompt blocks, checklists
 └── tests/                        # Offline contract & PowerShell parity tests
 ```
 
