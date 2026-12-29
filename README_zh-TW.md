@@ -5,7 +5,7 @@
 
 > [English](README.md) · [執行時期相容性](skills/codex-delegate/references/runtime-compatibility.md)
 
-透過同步的 Bash／PowerShell wrapper，將高實作量、低架構風險的編碼任務委派給 **OpenAI Codex CLI (`codex`)** 執行，同時把規劃、審查與最終驗收留在主控 agent（目前版本：`0.1.7`）。
+透過同步的 Bash／PowerShell wrapper，將高實作量、低架構風險的編碼任務委派給 **OpenAI Codex CLI (`codex`)** 執行，同時把規劃、審查與最終驗收留在主控 agent（目前版本：`0.1.8`）。
 
 > 屬於 [ai-research-skills](https://github.com/WenyuChiou/ai-research-skills) 生態，並收錄於 [**agentic AI 學習路線圖**](https://github.com/WenyuChiou/awesome-agentic-ai-zh) §13。
 
@@ -108,8 +108,9 @@ python -m pytest -q
 ```
 
 <details>
-<summary>版本更新紀錄（0.1.1 – 0.1.7）與相容性細節</summary>
+<summary>版本更新紀錄（0.1.1 – 0.1.8）與相容性細節</summary>
 
+- **`0.1.8`**：`SKILL.md` 從 15 KB 縮到約 2 KB，完整版移到 `references/full-guide.md`，需要時才載入。wrapper 沒有改動。
 - **`0.1.7`**：修正 `run_codex.sh` 對補零 `--timeout` 值的十進位解析（`10#$TIMEOUT`）。
 - **`0.1.6`**：Windows `node codex.js` shim 繞過、可選 `--stdin-prompt` / `-StdinPrompt`、MSYS2 `--brief-file` 正規化、子目錄 Git `files_changed`、無 BOM 的 PowerShell 5.1 sidecar、具上限 `--timeout`、`--strict-exit` 與可選 `--scope-check`。
 - **`0.1.5`**：具逾時上限的 PowerShell 啟動探測。
