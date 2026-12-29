@@ -11,6 +11,10 @@ marketplace; see that repo's CHANGELOG for the catalog-side history.
 
 ## [Unreleased]
 
+## [0.1.8] - 2026-12-28
+
+Skill text and documentation only; the wrappers are unchanged since 0.1.7.
+
 ### Changed
 
 - `SKILL.md` is now about 2 KB instead of 15 KB. The text of the long version
@@ -18,6 +22,8 @@ marketplace; see that repo's CHANGELOG for the catalog-side history.
   needed. Same scores as the long version on the maintainer's offline benchmark (2 tasks, 3 runs each, stand-in CLI, one Claude model), at 33% lower cost per run. Not tested against the real CLI.
   Paths for plain-skill installs, the raw command's sandbox flag and the exit 2
   note were added after that test.
+- The command in `SKILL.md` now passes `--timeout 540`, so a Codex run longer than
+  9 minutes stops with exit 124. The 0.1.7 command set no limit.
 
 ## [0.1.7] - 2026-12-02
 
@@ -279,7 +285,8 @@ The wrapper default model changed during 0.x development:
   among multiple Codex sessions are handled by `research-hub-multi-ai`
   in the `ai-research-skills` catalog, not by this skill alone.
 
-[Unreleased]: https://github.com/WenyuChiou/codex-delegate/compare/v0.1.7...HEAD
+[Unreleased]: https://github.com/WenyuChiou/codex-delegate/compare/v0.1.8...HEAD
+[0.1.8]: https://github.com/WenyuChiou/codex-delegate/compare/v0.1.7...v0.1.8
 [0.1.7]: https://github.com/WenyuChiou/codex-delegate/compare/v0.1.6...v0.1.7
 [0.1.6]: https://github.com/WenyuChiou/codex-delegate/compare/v0.1.5...v0.1.6
 [0.1.5]: https://github.com/WenyuChiou/codex-delegate/compare/v0.1.4...v0.1.5

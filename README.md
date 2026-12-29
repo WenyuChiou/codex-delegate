@@ -5,7 +5,7 @@
 
 > [繁體中文](README_zh-TW.md) · [Runtime compatibility](skills/codex-delegate/references/runtime-compatibility.md)
 
-Delegate bounded, implementation-heavy coding work to **OpenAI Codex CLI (`codex`)** through synchronous Bash/PowerShell wrappers — while keeping planning, review, and final acceptance in your primary agent (`v0.1.7`).
+Delegate bounded, implementation-heavy coding work to **OpenAI Codex CLI (`codex`)** through synchronous Bash/PowerShell wrappers — while keeping planning, review, and final acceptance in your primary agent (`v0.1.8`).
 
 > Part of [ai-research-skills](https://github.com/WenyuChiou/ai-research-skills) and referenced in §13 of the [agentic AI learning roadmap](https://github.com/WenyuChiou/awesome-agentic-ai-zh).
 
@@ -108,8 +108,9 @@ python -m pytest -q
 ```
 
 <details>
-<summary>Release history (0.1.1 – 0.1.7) & compatibility details</summary>
+<summary>Release history (0.1.1 – 0.1.8) & compatibility details</summary>
 
+- **`0.1.8`**: `SKILL.md` is about 2 KB instead of 15 KB; the long version moved to `references/full-guide.md` and loads only when needed. The wrappers are unchanged.
 - **`0.1.7`**: Base-10 normalization (`10#$TIMEOUT`) for zero-padded `--timeout` values in `run_codex.sh`.
 - **`0.1.6`**: Windows `node codex.js` shim bypass, opt-in `--stdin-prompt` / `-StdinPrompt`, MSYS2 `--brief-file` normalization, subdirectory Git `files_changed`, BOM-free PowerShell 5.1 sidecars, bounded `--timeout`, `--strict-exit`, and opt-in `--scope-check`.
 - **`0.1.5`**: Bounded PowerShell startup probe.
